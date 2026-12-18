@@ -204,7 +204,8 @@ def model_is_free(
             if state != "unknown":
                 return state == "free"
 
-    if model_id.strip().lower().endswith(":free"):
+    lowered = model_id.strip().lower()
+    if lowered.endswith(":free") or lowered.endswith("-free"):
         return True
 
     state = _models_dev_cost_state(provider, model_id, metadata_config)

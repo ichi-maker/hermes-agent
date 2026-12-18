@@ -39,6 +39,18 @@ def test_gemini_allowlist_does_not_leak_to_other_providers():
     ) == ["z-ai/glm-5.3:free"]
 
 
+def test_dash_free_suffix_is_recognized_as_free():
+    # TokenRouter's free SKUs use ``-free`` (e.g. deepseek-v4.1-flash-1214-free).
+    ids = [
+        "deepseek/deepseek-v4.1-flash-1214-free",
+        "z-ai/glm-5.3-flash-free",
+        "paid/model",
+    ]
+    assert filter_model_ids_for_provider("tokenrouter", ids, free_only=True) == ids[:2]
+    assert model_is_free("tokenrouter", "deepseek/deepseek-v4.1-flash-1214-free")
+    assert not model_is_free("tokenrouter", "paid/model")
+
+
 def test_free_only_disabled_leaves_models_and_rows_untouched():
     ids = ["gemini-4-neon", "paid/model"]
     assert filter_model_ids_for_provider("gemini", list(ids), free_only=False) == ids
