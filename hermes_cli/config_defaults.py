@@ -1984,6 +1984,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # Per-provider override URLs for self-hosted curation lists using the same schema, e.g.
         # providers: {openrouter: {url: https://example.com/my-curation.json}}.
         "providers": {},
+        # Show only models whose catalog pricing is free ($0) across every picker surface. Unknown
+        # pricing is excluded; local endpoints, ``:free`` SKUs and Gemini API free-tier models stay
+        # visible.
+        "free_only": False,
     },
     # Per-model metadata overrides. Fields: context_window, supports_tools,
     # supports_vision, supports_reasoning, model_family. <provider>.<model_id> wins over

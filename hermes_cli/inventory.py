@@ -148,8 +148,13 @@ def build_models_payload(
         _apply_featured(rows, metadata_config=metadata_config)
     _apply_row_aliases(rows)
     from hermes_cli.models_validate import drop_unofferable_model_ids
+    from hermes_cli.model_free_filter import filter_rows_free_only
 
     drop_unofferable_model_ids(rows)
+    rows = filter_rows_free_only(
+        rows, cached_only=(pricing_cache_only if pricing else (not refresh)),
+        metadata_config=metadata_config, with_pricing=bool(pricing), config=metadata_config,
+    )
 
     return {"providers": rows, "model": ctx.current_model, "provider": ctx.current_provider}
 

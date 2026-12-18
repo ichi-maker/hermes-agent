@@ -159,6 +159,7 @@ class _OpenRouterSnapshot(NamedTuple):
     curated: list[tuple[str, str]]
     in_ttl: bool
     matches_manifest: bool
+    free_only: bool = False
 
 
 def _read_openrouter_catalog_disk() -> _OpenRouterSnapshot | None:
@@ -175,14 +176,18 @@ def _read_openrouter_catalog_disk() -> _OpenRouterSnapshot | None:
         in_ttl = time.time() - float(obj.get("fetched_at", 0)) <= _openrouter_catalog_disk_ttl()
     except (TypeError, ValueError):
         in_ttl = False
-    return _OpenRouterSnapshot(curated, in_ttl, obj.get("manifest_at") == manifest_written_at())
+    return _OpenRouterSnapshot(
+        curated, in_ttl, obj.get("manifest_at") == manifest_written_at(), bool(obj.get("free_only", False)))
 
 
-def _write_openrouter_catalog_disk(curated: list[tuple[str, str]], manifest_at: float) -> None:
+def _write_openrouter_catalog_disk(
+    curated: list[tuple[str, str]], manifest_at: float, *, free_only: bool = False,
+) -> None:
     try:
         _write_json_cache(
             _openrouter_catalog_disk_path(),
-            {"fetched_at": time.time(), "manifest_at": manifest_at, "curated": [list(c) for c in curated]})
+            {"fetched_at": time.time(), "manifest_at": manifest_at, "curated": [list(c) for c in curated],
+             "free_only": bool(free_only)})
     except Exception as exc:
         logger.debug("openrouter curated catalog disk write failed: %s", exc)
 _ai_gateway_catalog_cache: list[tuple[str, str]] | None = None
@@ -590,7 +595,13 @@ def get_default_model_for_provider(provider: str) -> str:
 
 
 def _openrouter_model_is_free(pricing: Any) -> bool:
-    return _zero_priced(pricing, ("prompt", "completion"), "0")
+    from hermes_cli.model_free_filter import price_entry_state
+
+    if not isinstance(pricing, dict):
+        return False
+    if "prompt" not in pricing or "completion" not in pricing:
+        return False
+    return price_entry_state(pricing) == "free"
 
 
 def _openrouter_model_supports_tools(item: Any) -> bool:
@@ -650,14 +661,34 @@ def fetch_openrouter_models(
     """Return the curated OpenRouter picker list, refreshed from the live catalog when possible.
 
     A list from the current manifest refreshes in the background on expiry. ``cache_only``
-    also avoids waiting when the manifest changed or the list is missing."""
+    also avoids waiting when the manifest changed or the list is missing. With
+    ``model_catalog.free_only`` enabled, the live catalog contributes every free tool-capable chat
+    model (not only the manifest's curated entries), so free SKUs the manifest omits still surface."""
+    from hermes_cli.model_free_filter import free_only_enabled
+
+    free_only = free_only_enabled()
+
+    def _only_free(entries: list[tuple[str, str]]) -> list[tuple[str, str]]:
+        if not free_only:
+            return list(entries)
+        from hermes_cli.model_free_filter import model_is_free
+        return [(mid, desc) for mid, desc in entries if model_is_free("openrouter", mid)]
+
+    def _fallback_catalog() -> list[tuple[str, str]]:
+        if free_only:
+            return _only_free(previous or fallback)
+        return previous or fallback
+
     snapshot = _read_openrouter_catalog_disk()
-    if snapshot is not None and snapshot.matches_manifest and not force_refresh:
+    if (snapshot is not None and snapshot.matches_manifest and not force_refresh
+            and snapshot.free_only == free_only):
         if not snapshot.in_ttl:
             _spawn_swr_refresh("openrouter")
         return list(snapshot.curated)
     if cache_only:
         _spawn_swr_refresh("openrouter")
+        if free_only:
+            return _only_free(snapshot.curated if snapshot is not None else OPENROUTER_MODELS)
         return list(snapshot.curated if snapshot is not None else OPENROUTER_MODELS)
 
     # Remote catalog manifest first, in-repo snapshot when unreachable; the live /v1/models filter
@@ -673,7 +704,7 @@ def fetch_openrouter_models(
 
     live = _fetch_live_catalog_index(_OPENROUTER_CATALOG_URL, timeout, _urlopen_model_catalog_request)
     if live is None:
-        return previous or fallback
+        return _fallback_catalog()
     live_items, live_by_id = live
 
     # Free warm-up for the reasoning-capability cache: same payload the caps fetch would pull.
@@ -682,12 +713,27 @@ def fetch_openrouter_models(
     if _openrouter_reasoning_caps_cache is None and seeded is not None:
         _openrouter_reasoning_caps_cache = seeded
 
+    try:
+        from hermes_cli.chat_catalog import catalog_item_is_generation
+    except Exception:
+        catalog_item_is_generation = None  # type: ignore[assignment]
+
+    def _offerable(live_item: Any) -> bool:
+        if not _openrouter_model_supports_tools(live_item):
+            return False
+        if (free_only and catalog_item_is_generation is not None
+                and catalog_item_is_generation(live_item)):
+            return False
+        return True
+
     curated: list[tuple[str, str]] = []
     silent_default = get_preferred_silent_default_model("openrouter")
     for preferred_id, _ in fallback:
         live_item = live_by_id.get(preferred_id)
         # Models without tool support fail on the first tool call (Kilo-Org/kilocode#9068).
-        if live_item is None or not _openrouter_model_supports_tools(live_item):
+        if live_item is None or not _offerable(live_item):
+            continue
+        if free_only and not _openrouter_model_is_free(live_item.get("pricing")):
             continue
         if preferred_id == silent_default:
             desc = "default"  # keep the silent-default badge through the live refresh
@@ -695,11 +741,20 @@ def fetch_openrouter_models(
             desc = "free" if _openrouter_model_is_free(live_item.get("pricing")) else ""
         curated.append((preferred_id, desc))
 
+    if free_only:
+        seen = {mid for mid, _ in curated}
+        for mid, live_item in live_by_id.items():
+            if mid in seen or not isinstance(live_item, dict) or not _offerable(live_item):
+                continue
+            if _openrouter_model_is_free(live_item.get("pricing")):
+                curated.append((mid, "free"))
+                seen.add(mid)
+
     if not curated:
-        return previous or fallback
+        return _fallback_catalog()
     if not curated[0][1]:
         curated[0] = (curated[0][0], "recommended")
-    _write_openrouter_catalog_disk(curated, manifest_at)
+    _write_openrouter_catalog_disk(curated, manifest_at, free_only=free_only)
     return list(curated)
 
 

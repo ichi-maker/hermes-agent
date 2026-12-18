@@ -94,7 +94,9 @@ def _model_flow_ai_gateway(config, current_model=""):
     from hermes_cli.models_pricing import get_pricing_for_provider
     models_list = ai_gateway_model_ids(force_refresh=True)
     pricing = get_pricing_for_provider("ai-gateway", force_refresh=True)
-    selected = _prompt_model_selection(models_list, current_model=current_model, pricing=pricing)
+    selected = _prompt_model_selection(
+        models_list, current_model=current_model, pricing=pricing, confirm_provider="ai-gateway",
+        confirm_base_url=AI_GATEWAY_BASE_URL)
     _finish_model(selected, "ai-gateway", f"Default model set to: {selected} (via Vercel AI Gateway)",
                   base_url=AI_GATEWAY_BASE_URL, api_mode="chat_completions")
 
@@ -190,6 +192,8 @@ def _nous_model_catalog(free_tier: bool, portal_url: str, model_ids: list, prici
     unavailable_models: list[str] = []
     unavailable_message = ""
     _policy_allowed = nous_policy_allowed_ids()
+    from hermes_cli.model_free_filter import free_only_enabled
+    _free_only = free_only_enabled()
     if free_tier:
         try:
             from hermes_cli.nous_account import format_nous_portal_entitlement_message, get_nous_portal_account_info
@@ -199,6 +203,8 @@ def _nous_model_catalog(free_tier: bool, portal_url: str, model_ids: list, prici
             unavailable_message = ""
         model_ids, pricing = union_with_portal_free_recommendations(model_ids, pricing, portal_url)
     else:
+        if _free_only:
+            model_ids, pricing = union_with_portal_free_recommendations(model_ids, pricing, portal_url)
         model_ids, pricing = union_with_portal_paid_recommendations(model_ids, pricing, portal_url)
         model_ids = union_with_nous_on_sale_models(model_ids, pricing)
     _before_policy = model_ids
@@ -418,7 +424,9 @@ def _model_flow_xai_oauth(_config, current_model="", *, args=None):
         base_url = (creds.get("base_url") or "").strip().rstrip("/") or base_url
 
     models = provider_model_ids("xai-oauth")
-    selected = _prompt_model_selection(models, current_model=current_model or (models[0] if models else "grok-4.6"))
+    selected = _prompt_model_selection(
+        models, current_model=current_model or (models[0] if models else "grok-4.6"),
+        confirm_provider="xai-oauth", confirm_base_url=base_url)
     _activate_provider_model(selected, "xai-oauth", base_url,
                              f"Default model set to: {selected} (via xAI Grok OAuth — SuperGrok / Premium+)")
 
@@ -757,10 +765,17 @@ def _model_flow_api_key_provider(config, provider_id, current_model=""):
         return
     if existing_key:
         from providers import get_provider_profile
+        from hermes_cli.model_free_filter import free_only_enabled
 
         _profile = get_provider_profile(provider_id)
-        if _profile is not None and not _profile.validate_setup_api_key(
-            existing_key, base_url=_env_base_url(base_url_env) or pconfig.inference_base_url,
+        # Free-only mode targets free tiers, so a provider's paid-tier setup gate must not refuse
+        # the free-tier key the user is configuring.
+        if (
+            _profile is not None
+            and not free_only_enabled()
+            and not _profile.validate_setup_api_key(
+                existing_key, base_url=_env_base_url(base_url_env) or pconfig.inference_base_url,
+            )
         ):
             return
 

@@ -1829,11 +1829,12 @@ def _pick_nous_model_after_login(
                 unavailable_message = _portal_entitlement_message("paid Nous models")
         # The Portal's free/paidRecommendedModels endpoint is the source of truth for what's
         # available *right now*: newly-launched models show without a CLI release.
-        union = (
-            union_with_portal_free_recommendations if free_tier
-            else union_with_portal_paid_recommendations)
-        model_ids, pricing = union(model_ids, pricing, _portal)
+        from hermes_cli.model_free_filter import free_only_enabled
+        _free_only = free_only_enabled()
+        if free_tier or _free_only:
+            model_ids, pricing = union_with_portal_free_recommendations(model_ids, pricing, _portal)
         if not free_tier:
+            model_ids, pricing = union_with_portal_paid_recommendations(model_ids, pricing, _portal)
             # Paid users also see every model on sale right now (same rule as `hermes model`).
             model_ids = union_with_nous_on_sale_models(model_ids, pricing)
         _before_policy = model_ids

@@ -264,6 +264,13 @@ def _prompt_model_selection(
     gateway's per-model usage word on a usage-window plan.
     """
     from hermes_cli.cli_output import line_input
+    from hermes_cli.model_free_filter import filter_model_ids_for_provider, free_only_enabled
+
+    _free_only = free_only_enabled()
+    if _free_only:
+        model_ids = filter_model_ids_for_provider(
+            confirm_provider, list(model_ids), pricing=pricing, base_url=confirm_base_url, free_only=True)
+        unavailable_models = []
     _unavailable = unavailable_models or []
     # Sale chrome is Nous Portal-only, even if pricing.original is present for another provider.
     sale_chrome = (confirm_provider or "").strip().lower() == "nous"
@@ -283,7 +290,14 @@ def _prompt_model_selection(
             custom = line_input("Enter model name: ").strip()
         except (EOFError, KeyboardInterrupt):
             return None
-        return _confirmed_selection(custom) if custom else None
+        if not custom:
+            return None
+        if _free_only and not filter_model_ids_for_provider(
+            confirm_provider, [custom], pricing=pricing, base_url=confirm_base_url, free_only=True,
+        ):
+            print(f"  {custom} is not free under model_catalog.free_only.")
+            return None
+        return _confirmed_selection(custom)
 
     # All models for column-width computation (selectable + unavailable). Plan usage is Nous-only chrome.
     window_usage = usage if sale_chrome else None

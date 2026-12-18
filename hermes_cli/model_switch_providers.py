@@ -475,9 +475,12 @@ def _nous_picker_model_ids(curated: dict, force_fresh_nous_tier: bool) -> list:
             portal = (get_provider_auth_state("nous") or {}).get("portal_base_url", "") or ""
         except Exception:
             portal = ""
-        if check_nous_free_tier(force_fresh=force_fresh_nous_tier):
-            model_ids, _ = union_with_portal_free_recommendations(model_ids, pricing, portal)
-        else:
+        from hermes_cli.model_free_filter import free_only_enabled
+        free_only = free_only_enabled()
+        _free_tier = check_nous_free_tier(force_fresh=force_fresh_nous_tier)
+        if _free_tier or free_only:
+            model_ids, pricing = union_with_portal_free_recommendations(model_ids, pricing, portal)
+        if not _free_tier:
             model_ids, _ = union_with_portal_paid_recommendations(model_ids, pricing, portal)
             model_ids = union_with_nous_on_sale_models(model_ids, pricing)
     except Exception:
@@ -1326,7 +1329,10 @@ def list_authenticated_providers(
     if custom_providers and isinstance(custom_providers, list):
         _lap_custom_provider_rows(b, custom_providers)
 
-    return _finalize_picker_rows(b.results, user_providers, current_model)
+    rows = _finalize_picker_rows(b.results, user_providers, current_model)
+    from hermes_cli.model_free_filter import filter_rows_free_only
+
+    return filter_rows_free_only(rows, cached_only=non_blocking_catalogs)
 
 
 def _finalize_picker_rows(results: list, user_providers, current_model: str) -> list:
@@ -1427,6 +1433,9 @@ def list_picker_providers(
                                         max_models=max_models, excluded_providers=excluded_providers)
     if include_moa:
         providers = _prepend_moa_picker_provider(providers, current_provider=current_provider)
+    from hermes_cli.model_free_filter import filter_rows_free_only
+
+    providers = filter_rows_free_only(providers, cached_only=non_blocking_catalogs)
 
     filtered: list[dict] = []
     for p in providers:

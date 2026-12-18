@@ -81,9 +81,10 @@ model_catalog:
   url: https://hermes-agent.nousresearch.com/docs/api/model-catalog.json
   ttl_minutes: 20
   providers: {}
+  free_only: false
 ```
 
-Set `enabled: false` to disable remote fetch entirely and always use the in-repo snapshot. `ttl_minutes` sets how long a fetched or confirmed copy counts as fresh; the legacy `ttl_hours` key is still honoured if you set it explicitly.
+Set `enabled: false` to disable remote fetch entirely and always use the in-repo snapshot. `ttl_minutes` sets how long a fetched or confirmed copy counts as fresh; the legacy `ttl_hours` key is still honoured if you set it explicitly. Set `free_only: true` to show only free models across every picker surface: models are kept when their catalog pricing is `$0` (including request/image/audio fields), the id ends in `:free`, the endpoint is local/self-hosted, or the model is a verified Gemini API free-tier Flash model. Models without pricing evidence are hidden.
 
 ### Per-provider override URLs
 
