@@ -173,6 +173,7 @@ class GatewayVoiceMixin(GatewayVoiceRealtimeMixin):
             voice_cfg = _owner_voice_config(getattr(adapter, "_owner_profile", None))
             auto_tts_default = bool(voice_cfg.get("auto_tts", False))
             auto_tts_mode = str(voice_cfg.get("auto_tts_mode", "all")).strip().lower()
+            auto_tts_caption = bool(voice_cfg.get("auto_tts_caption", True))
             if auto_tts_mode not in {"all", "voice_only"}:
                 logger.warning("Invalid voice.auto_tts_mode=%r; falling back to 'all'", auto_tts_mode)
                 auto_tts_mode = "all"
@@ -180,6 +181,7 @@ class GatewayVoiceMixin(GatewayVoiceRealtimeMixin):
             logger.warning("Failed to load global voice settings", exc_info=True)
             auto_tts_default = False
             auto_tts_mode = "all"
+            auto_tts_caption = True
         if hasattr(adapter, "_auto_tts_default"):
             # A2A never inherits the global speak default. The flag is written by
             # Desktop "Read replies aloud" / voice.auto_tts and is meant for human
@@ -192,6 +194,8 @@ class GatewayVoiceMixin(GatewayVoiceRealtimeMixin):
                 adapter._auto_tts_default = auto_tts_default
         if hasattr(adapter, "_auto_tts_mode"):
             adapter._auto_tts_mode = auto_tts_mode
+        if hasattr(adapter, "_auto_tts_caption"):
+            adapter._auto_tts_caption = auto_tts_caption
         prefix = self._voice_key(platform, "", profile=getattr(adapter, "_owner_profile", None))
         explicit = {key[len(prefix):] for key in self._voice_mode if key.startswith(prefix)}
         # A legacy unprefixed ``off`` row predates platform and profile keys, so it can only have

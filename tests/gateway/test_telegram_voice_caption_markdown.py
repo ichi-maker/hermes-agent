@@ -95,6 +95,27 @@ async def test_auto_tts_caption_gate_counts_code_points(monkeypatch, tmp_path, r
     adapter.send.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+async def test_voice_reply_without_caption_still_skips_separate_text(monkeypatch, tmp_path):
+    """voice.auto_tts_caption: false sends the voice bubble bare and does not post the text too."""
+    monkeypatch.setattr(telegram_mod, "_probe_voice_duration_seconds", lambda _p: 3)
+    adapter = _make_adapter()
+    adapter._auto_tts_caption = False
+    adapter.send = AsyncMock()
+    event = MessageEvent(
+        source=SessionSource(platform=Platform.TELEGRAM, chat_id="123", user_id="7", chat_type="dm"),
+        text="(voice)", message_type=MessageType.VOICE)
+    receipts = []
+
+    handled = await adapter._play_tts_file(
+        event, "Ответ голосом", str(_write_ogg(tmp_path)), True, {}, receipts.append)
+
+    assert handled is True
+    assert adapter._bot.send_voice.await_args.kwargs["caption"] is None
+    assert receipts and receipts[0].success is True
+    adapter.send.assert_not_awaited()
+
+
 def test_media_caption_truncation_keeps_1024_code_points():
     caption = "\U0001F389" * 1100  # 1100 code points, 2200 UTF-16 units
     assert TelegramAdapter._caption_1024(caption) == "\U0001F389" * 1024

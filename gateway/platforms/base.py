@@ -1862,6 +1862,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         # Auto-TTS on voice input: ``voice.auto_tts`` default plus per-chat /voice on|tts / off.
         self._auto_tts_default: bool = False
         self._auto_tts_mode: str = "all"  # Global scope: all (legacy) | voice_only.
+        self._auto_tts_caption: bool = True  # False = voice bubble only (no Telegram caption)
         self._auto_tts_enabled_chats, self._auto_tts_disabled_chats = set(), set()
         # Turn keys where streaming TTS already delivered audio; whole-file auto-TTS skips them.
         # When the gateway streaming-TTS consumer successfully delivers audio, it adds the turn key here so
@@ -3968,15 +3969,21 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
     async def _play_tts_file(
         self, event: MessageEvent, text_content: str, tts_path: str, first: bool,
         metadata: dict[str, Any], record_delivery: Callable) -> bool:
-        """Play one synthesized TTS file. Returns True when the ORIGINAL reply text rode
-        along as a Telegram caption (first file, ≤1024 chars) so the text send is skipped."""
+        """Play one synthesized TTS file. Returns True when the ORIGINAL reply text already
+        rode along as a Telegram caption, or when a caption-less voice reply handles it for a
+        voice message (``voice.auto_tts_caption: false``), so the separate text send is skipped."""
+        caption_allowed = getattr(self, "_auto_tts_caption", True)
         caption = None
-        if first and self.platform == Platform.TELEGRAM and text_content and text_content[:1024] == text_content:
+        if (caption_allowed and first and self.platform == Platform.TELEGRAM
+                and text_content and text_content[:1024] == text_content):
             caption = text_content
         tts_result = await self.play_tts(
             chat_id=event.source.chat_id, audio_path=tts_path, caption=caption, metadata=metadata)
         record_delivery(tts_result)
-        return bool(caption and getattr(tts_result, "success", False))
+        captionless_voice_reply = (
+            not caption_allowed and event.message_type == MessageType.VOICE
+        )
+        return bool((caption or captionless_voice_reply) and getattr(tts_result, "success", False))
 
     async def _record_delivery_obligation(
         self, event: MessageEvent, session_key: str, text_content: str,

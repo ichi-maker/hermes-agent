@@ -92,6 +92,7 @@ VOICE_DEFAULTS = {
     "output_device": None,
     "auto_tts": False,
     "auto_tts_mode": "all",  # all (legacy) | voice_only (audio only after voice input)
+    "auto_tts_caption": True,  # false = voice bubble only, no reply-text caption
     # Desktop remote clients call STT/TTS providers DIRECTLY (config + key fetched over
     # authenticated REST at session start) instead of relaying via the gateway.
     "client_direct": True,
