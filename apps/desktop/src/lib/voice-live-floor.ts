@@ -13,9 +13,9 @@ export const RESULT_QUIET_AFTER_MOUTH_MS = 600
  *  to what they just said (which starts ~1 s later) is not talked over. */
 export const RESULT_QUIET_AFTER_USER_MS = 1_500
 /** A delegation this long with nobody speaking gets one spoken progress line... */
-export const PROACTIVE_PROGRESS_FIRST_MS = 12_000
+export const PROACTIVE_PROGRESS_FIRST_MS = 60_000
 /** ...and at most one more per this interval after that. */
-export const PROACTIVE_PROGRESS_EVERY_MS = 20_000
+export const PROACTIVE_PROGRESS_EVERY_MS = 60_000
 
 export class VoiceFloor {
   private userSpeaking = false
